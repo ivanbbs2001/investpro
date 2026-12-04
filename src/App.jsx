@@ -6,6 +6,7 @@ import{fiiBuscarCotacoes,fiiMesclarCotacoes}from"./lib/fii.js";
 import{fsReal,entrarComGoogle,sair,observarLogin}from"./firebase.js";
 import{useCloudSync}from"./useCloudSync.js";
 import{rfCarteira,rfResgatado}from"./lib/rf.js";
+import{cltBrutoEquivalente}from"./lib/clt.js";
 import{orcFrescor,orcFixosBase,orcSimularFixos,orcRegraImport,orcEhEstornoOuIOF}from"./lib/orc.js";
 import{getIR,temIR}from"./lib/rf.js";
 import{anFluxosAc,anAcPreco,anClasses,anSnapshot,anUpsert,anMesclarSnaps,anFluxos,anSerie,anBuscarIndices,anAcumulado,anAlocacao,anAporte,anDespesaMedia,anReserva}from"./lib/analise.js";
@@ -2421,8 +2422,7 @@ function Dash({rf,inco,ac,etfs,fiis,cr,indices,orc,cotCr,crBase,setCrBase,fxUsd,
   const cobertura=gastosFixos>0?((tRM/gastosFixos)*100):0;
   const cobPct=recMes>0?Math.min(100,Math.round((despMes/recMes)*100)):0;
   // CLT calc
-  const calcBrutoCLT=(netTarget)=>{if(netTarget<=0)return 0;let lo=netTarget,hi=netTarget*3;for(let i=0;i<50;i++){const mid=(lo+hi)/2;const inss=Math.min(mid*0.14,908.85);const base=mid-inss;const tributavel=Math.max(0,base-5000);const irrf=tributavel>0?tributavel*0.275:0;const net=mid-inss-irrf;if(net<netTarget)lo=mid;else hi=mid;}return(lo+hi)/2;};
-  const salBrutoEquiv=tRM>0?calcBrutoCLT(tRM):0;
+  const salBrutoEquiv=tRM>0?cltBrutoEquivalente(tRM):0;   // líquido = renda mensal; tabelas 2026 (INSS progressivo + IRRF com redução)
 
   // Area chart dimensions
   const W=560,H=220,pd={t:20,r:20,b:30,l:65};

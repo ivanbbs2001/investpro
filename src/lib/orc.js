@@ -41,3 +41,17 @@ export const orcSimularFixos=(base,sim)=>{
   const atual=linhas.reduce((a,l)=>a+l.valor,0),simL=linhas.reduce((a,l)=>a+l.simulado,0),simN=novos.reduce((a,x)=>a+x.valorNum,0),simulado=simL+simN;
   return{linhas,novos,atual,simulado,novosTotal:simN,dif:simulado-atual,difAno:(simulado-atual)*12,pct:atual>0?(simulado/atual-1)*100:null};
 };
+
+/* ===== Regras de importação (fatura do cartão e extrato) ===== */
+const semAcento=s=>String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toUpperCase();
+/* Estorno e IOF são créditos (entrada), não débitos a lançar como despesa */
+export const orcEhEstornoOuIOF=desc=>{const d=semAcento(desc);return d.includes("ESTORNO")||/(^|[^A-Z])IOF([^A-Z]|$)/.test(d.replace(/[^A-Z]+/g," "));};
+/* Regras fixas do usuário; devolvem {tipo, categoria}. Ordem: estorno/IOF > nomes fixos > mapa aprendido > palpite */
+export const orcRegraImport=(desc,categoriaPadrao)=>{
+  if(orcEhEstornoOuIOF(desc))return{tipo:"Receita",categoria:"Outros"};
+  const n=semAcento(desc).replace(/[^A-Z0-9]/g,"");
+  if(n.includes("ANTHROPIC"))return{tipo:"Despesa",categoria:"Assinaturas"};
+  if(n.includes("PETROLEO"))return{tipo:"Despesa",categoria:"Gasolina"};   // ex.: STOP PETROLEO SA
+  if(n.includes("ZANET"))return{tipo:"Despesa",categoria:"Remédio"};
+  return{tipo:"Despesa",categoria:categoriaPadrao};
+};

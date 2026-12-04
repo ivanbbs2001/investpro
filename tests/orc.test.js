@@ -30,3 +30,19 @@ test('simulação: reajuste geral, ajuste por linha, corte, nova despesa e totai
   expect(s.simulado).toBeCloseTo(2300+0+132+0+55.9);expect(s.dif).toBeCloseTo(2487.9-2320);expect(s.difAno).toBeCloseTo((2487.9-2320)*12);expect(s.novosTotal).toBeCloseTo(55.9);
   expect(orcSimularFixos(b,{pctGeral:"-100"}).simulado).toBe(0);expect(orcSimularFixos(b,{ajustes:{Aluguel:"-5"}}).linhas[0].simulado).toBe(2000);   // ajuste negativo é ignorado
 });
+
+import{orcEhEstornoOuIOF,orcRegraImport}from'../src/lib/orc.js';
+test('estorno e IOF viram crédito',()=>{
+  expect(orcEhEstornoOuIOF("ESTORNO ANUIDADE")).toBe(true);expect(orcEhEstornoOuIOF("estorno compra loja")).toBe(true);
+  expect(orcEhEstornoOuIOF("IOF COMPRA INTERNACIONAL")).toBe(true);expect(orcEhEstornoOuIOF("IOF")).toBe(true);
+  expect(orcEhEstornoOuIOF("Mercado Central")).toBe(false);expect(orcEhEstornoOuIOF("BIOFARMA")).toBe(false);
+  expect(orcRegraImport("ESTORNO NETFLIX","Assinaturas")).toEqual({tipo:"Receita",categoria:"Outros"});
+});
+test('nomes fixos: Anthropic, Stop Petróleo, Zanet',()=>{
+  expect(orcRegraImport("ANTHROPIC *CLAUDE SUB","Outros")).toEqual({tipo:"Despesa",categoria:"Assinaturas"});
+  expect(orcRegraImport("Anthropic, PBC","Mercado").categoria).toBe("Assinaturas");
+  expect(orcRegraImport("STOP PETROLEO SA","Outros").categoria).toBe("Gasolina");
+  expect(orcRegraImport("STOPETROLEOSA","Outros").categoria).toBe("Gasolina");
+  expect(orcRegraImport("ZANET FARMACIA","Outros").categoria).toBe("Remédio");
+  expect(orcRegraImport("PADARIA XYZ","Almoços")).toEqual({tipo:"Despesa",categoria:"Almoços"});
+});

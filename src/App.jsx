@@ -6,7 +6,7 @@ import{fiiBuscarCotacoes,fiiMesclarCotacoes}from"./lib/fii.js";
 import{fsReal,entrarComGoogle,sair,observarLogin}from"./firebase.js";
 import{useCloudSync}from"./useCloudSync.js";
 import{rfCarteira,rfResgatado}from"./lib/rf.js";
-import{orcFrescor,orcFixosBase,orcSimularFixos}from"./lib/orc.js";
+import{orcFrescor,orcFixosBase,orcSimularFixos,orcRegraImport,orcEhEstornoOuIOF}from"./lib/orc.js";
 import{getIR,temIR}from"./lib/rf.js";
 import{anFluxosAc,anAcPreco,anClasses,anSnapshot,anUpsert,anMesclarSnaps,anFluxos,anSerie,anBuscarIndices,anAcumulado,anAlocacao,anAporte,anDespesaMedia,anReserva}from"./lib/analise.js";
 import{SYNC_LEGADO,syncTamanhoBytes,SYNC_LIMITE_BYTES}from"./lib/sync.js";
@@ -961,21 +961,21 @@ function OrcTab({data,setData}){const P=useT();const S=useS();
     const dup=data.some(d=>d.data===item.data&&Math.abs((Number(d.valor)||0)-(Number(item.valor)||0))<0.01&&(d.descricao||"").toUpperCase()===(item.descricao||"").toUpperCase());
     return{...item,isDup:dup};
   });
-  const IGNORE_EXTRATO=["PAGAMENTO RECEBIDO","PAGAMENTO DE FATURA","PAG FATURA","APLICACAO","RESGATE","TRANSFERENCIA ENTRE","TED ENTRE","RENDIMENTO","IOF","TARIFA","JUROS","SALDO","IVAN BIALECKI"];
+  const IGNORE_EXTRATO=["PAGAMENTO RECEBIDO","PAGAMENTO DE FATURA","PAG FATURA","APLICACAO","RESGATE","TRANSFERENCIA ENTRE","TED ENTRE","RENDIMENTO","TARIFA","JUROS","SALDO","IVAN BIALECKI"];
   const parseTextToItems=(text,fileName,isExtrato)=>{
     const lines=text.split("\n").map(l=>l.trim()).filter(l=>l);const items=[];
     // Parse CSV respecting quoted fields: "value,with,commas"
-    const parseCSVLine=(line)=>{const result=[];let cur="",inQ=false;for(let i=0;i<line.length;i++){const c=line[i];if(c==='"'){inQ=!inQ;}else if((c===","||c===";"||c==="\t")&&!inQ){result.push(cur.trim());cur="";}else{cur+=c;}}result.push(cur.trim());return result;};
+    const parseCSVLine=(line)=>{const sep=line.includes(";")?";":line.includes("\t")?"\t":",";const result=[];let cur="",inQ=false;for(let i=0;i<line.length;i++){const c=line[i];if(c==='"'){inQ=!inQ;}else if(c===sep&&!inQ){result.push(cur.trim());cur="";}else{cur+=c;}}result.push(cur.trim());return result;};
     
     if(fileName.endsWith(".ofx")){
       const txns=text.split("<STMTTRN>").slice(1);
       txns.forEach(txn=>{const getField=(f)=>{const m=txn.match(new RegExp(`<${f}>(.*?)(?:<|\\n)`));return m?m[1].trim():"";};
         const trnType=getField("TRNTYPE");const dt=getField("DTPOSTED").slice(0,8);const desc=getField("MEMO")||getField("NAME");let val=Number(getField("TRNAMT").replace(",","."));
-        if(!dt||!desc)return;if(isExtrato&&val>0&&trnType!=="DEBIT")return;
+        if(!dt||!desc)return;if(isExtrato&&val>0&&trnType!=="DEBIT"&&!orcEhEstornoOuIOF(desc))return;
         val=Math.abs(val);const fdt=dt.length>=8?`${dt.slice(0,4)}-${dt.slice(4,6)}-${dt.slice(6,8)}`:"";
         const dUp=desc.toUpperCase();if(IGNORE_EXTRATO.some(ig=>dUp.includes(ig)))return;
-        const mapped=catMap[dUp]||guessCategory(desc);const isPix=isExtrato&&dUp.includes("PIX");
-        items.push({id:uid(),data:fdt,tipo:"Despesa",categoria:mapped,descricao:(isPix?"PIX: ":"")+desc,valor:val.toFixed(2),fixo:AUTO_FIXO.includes(mapped),original:desc});
+        const reg=orcRegraImport(desc,catMap[dUp]||guessCategory(desc));const isPix=isExtrato&&dUp.includes("PIX");
+        items.push({id:uid(),data:fdt,tipo:reg.tipo,categoria:reg.categoria,descricao:(isPix?"PIX: ":"")+desc,valor:val.toFixed(2),fixo:reg.tipo!=="Receita"&&AUTO_FIXO.includes(reg.categoria),original:desc});
       });
     } else {
       lines.forEach((line,idx)=>{if(idx===0&&(line.toLowerCase().includes("data")||line.toLowerCase().includes("date")||line.toLowerCase().includes("lançamento")||line.toLowerCase().includes("title")||line.toLowerCase().includes("amount")))return;
@@ -987,15 +987,15 @@ function OrcTab({data,setData}){const P=useT();const S=useS();
           const dt=dm?`${dm[3]}-${dm[2]}-${dm[1]}`:rawDt;const val=Math.abs(Number(rawVal.replace(/\./g,"").replace(",","."))||0);
           if(val>0&&desc.trim()){
             const dUp=desc.trim().toUpperCase();if(IGNORE_EXTRATO.some(ig=>dUp.includes(ig)))return;
-            const d2=desc.trim();const mapped=catMap[dUp]||guessCategory(d2);
-            items.push({id:uid(),data:dt,tipo:"Despesa",categoria:mapped,descricao:"PIX: "+d2,valor:val.toFixed(2),fixo:AUTO_FIXO.includes(mapped),original:d2});
+            const d2=desc.trim();const reg=orcRegraImport(d2,catMap[dUp]||guessCategory(d2));
+            items.push({id:uid(),data:dt,tipo:reg.tipo,categoria:reg.categoria,descricao:"PIX: "+d2,valor:val.toFixed(2),fixo:reg.tipo!=="Receita"&&AUTO_FIXO.includes(reg.categoria),original:d2});
           }return;
         }
         const splitLine=(l)=>parseCSVLine(l);
         const parts=splitLine(line)||[];let parsed=null;
         if(parts.length>=3){
           let dt=parts[0].trim(),desc=parts[1].trim(),val=0;
-          if(isExtrato&&parts.length>=4){const debit=parts[2].trim().replace(/[^\d.,-]/g,"").replace(",",".");val=Math.abs(Number(debit)||0);if(val===0)return;}
+          if(isExtrato&&parts.length>=4){const debit=parts[2].trim().replace(/[^\d.,-]/g,"").replace(",",".");val=Math.abs(Number(debit)||0);if(val===0){const cr=Math.abs(Number(String(parts[3]||"").trim().replace(/[^\d.,-]/g,"").replace(",","."))||0);if(cr>0&&orcEhEstornoOuIOF(parts[1]))val=cr;else return;}}
           else{val=Math.abs(Number(parts[parts.length-1].trim().replace(/[^\d.,]/g,"").replace(",","."))||0);}
           const dm1=dt.match(/(\d{4})-(\d{2})-(\d{2})/);if(!dm1){const dm2=dt.match(/(\d{2})[\/\-](\d{2})[\/\-](\d{4})/);if(dm2)dt=`${dm2[3]}-${dm2[2]}-${dm2[1]}`;}
           if(val>0&&desc)parsed={dt,desc,val};
@@ -1005,8 +1005,8 @@ function OrcTab({data,setData}){const P=useT();const S=useS();
         const dUp=parsed.desc.toUpperCase();
         if(dUp.includes("PAGAMENTO RECEBIDO"))return;
         if(isExtrato&&IGNORE_EXTRATO.some(ig=>dUp.includes(ig)))return;
-        const mapped=catMap[dUp]||guessCategory(parsed.desc);const isPix=isExtrato&&dUp.includes("PIX");
-        items.push({id:uid(),data:parsed.dt,tipo:"Despesa",categoria:mapped,descricao:(isPix?"PIX: ":"")+parsed.desc,valor:parsed.val.toFixed(2),fixo:AUTO_FIXO.includes(mapped),original:parsed.desc});
+        const reg=orcRegraImport(parsed.desc,catMap[dUp]||guessCategory(parsed.desc));const isPix=isExtrato&&dUp.includes("PIX");
+        items.push({id:uid(),data:parsed.dt,tipo:reg.tipo,categoria:reg.categoria,descricao:(isPix?"PIX: ":"")+parsed.desc,valor:parsed.val.toFixed(2),fixo:reg.tipo!=="Receita"&&AUTO_FIXO.includes(reg.categoria),original:parsed.desc});
       });
     }
     return items;
@@ -1028,9 +1028,9 @@ function OrcTab({data,setData}){const P=useT();const S=useS();
   const guessCategory=desc=>{const d=desc.toUpperCase();
     if(d.includes("MERCADO")||d.includes("SUPERMERCADO")||d.includes("ATACADAO")||d.includes("CONDOR")||d.includes("MUFFATO")||d.includes("MUFFATAO")||d.includes("IRANI")||d.includes("FESTVAL")||d.includes("BEAL")||d.includes("ATACADAO"))return"Mercado";
     if(d.includes("IFOOD")||d.includes("RAPPI")||d.includes("RITTER")||d.includes("IFD"))return"iFood";
-    if(d.includes("GASOLINA")||d.includes("COMBUSTIVEL")||d.includes("POSTO")||d.includes("SHELL"))return"Gasolina";
-    if(d.includes("FARMACIA")||d.includes("DROGARIA")||d.includes("REMEDIO")||d.includes("DEBORA ZANETTI"))return"Remédio";
-    if(d.includes("NETFLIX")||d.includes("SPOTIFY")||d.includes("DISNEY")||d.includes("PRIME")||d.includes("YOUTUBE"))return"Assinaturas";
+    if(d.includes("GASOLINA")||d.includes("COMBUSTIVEL")||d.includes("POSTO")||d.includes("SHELL")||d.includes("PETROLEO"))return"Gasolina";
+    if(d.includes("FARMACIA")||d.includes("DROGARIA")||d.includes("REMEDIO")||d.includes("DEBORA ZANETTI")||d.includes("ZANET"))return"Remédio";
+    if(d.includes("NETFLIX")||d.includes("SPOTIFY")||d.includes("DISNEY")||d.includes("PRIME")||d.includes("YOUTUBE")||d.includes("ANTHROPIC"))return"Assinaturas";
     if(d.includes("SHOPEE")||d.includes("MERCADOLIVRE")||d.includes("AMAZON")||d.includes("SHEIN")||d.includes("MELIMAIS"))return"Shopee";
     if(d.includes("TABEMONO")||d.includes("DIVINO SABOR"))return"Almoços";if(d.includes("RESTAURANTE")||d.includes("PIZZARIA")||d.includes("BURGER")||d.includes("LANCHE")||d.includes("CAFE")||d.includes("CAFETERIA"))return"Comer Fora";
     if(d.includes("UNIMED")||d.includes("SAUDE")||d.includes("HOSPITAL")||d.includes("CLINICA"))return"Unimed";
@@ -1121,9 +1121,9 @@ function OrcTab({data,setData}){const P=useT();const S=useS();
         <thead><tr><th style={S.th}>Data</th><th style={S.th}>Descrição</th><th style={S.th}>Categoria</th><th style={S.th}>Valor</th><th style={S.th}>Fixo</th><th style={S.th}>Dup</th></tr></thead>
         <tbody>{importItems.map((item,idx)=>(<tr key={item.id} style={{background:item.isDup?"rgba(239,68,68,0.08)":"transparent",opacity:item.isDup?0.5:1}}>
           <td style={S.td}>{fD(item.data)}</td>
-          <td style={{...S.td,maxWidth:200,overflow:"hidden",textOverflow:"ellipsis"}}>{item.descricao}</td>
-          <td style={S.td}><select style={{...S.sel,fontSize:11,padding:"4px 6px"}} value={item.categoria} onChange={e=>{const n=[...importItems];n[idx]={...n[idx],categoria:e.target.value,fixo:AUTO_FIXO.includes(e.target.value)};setImportItems(n);}}>{ORC_C.map(c=><option key={c} value={c}>{catEmoji(c)} {c}</option>)}</select></td>
-          <td style={{...S.td,fontWeight:600,color:P.red}}>{fmt(item.valor)}</td>
+          <td style={{...S.td,maxWidth:200,overflow:"hidden",textOverflow:"ellipsis"}}>{item.descricao}{item.tipo==="Receita"&&<span style={{marginLeft:6,fontSize:10,fontWeight:700,color:P.accent}}>CRÉDITO</span>}</td>
+          <td style={S.td}><select style={{...S.sel,fontSize:11,padding:"4px 6px"}} value={item.categoria} onChange={e=>{const n=[...importItems];n[idx]={...n[idx],categoria:e.target.value,fixo:item.tipo!=="Receita"&&AUTO_FIXO.includes(e.target.value)};setImportItems(n);}}>{(item.tipo==="Receita"?ORC_REC:ORC_C).map(c=><option key={c} value={c}>{catEmoji(c)} {c}</option>)}</select></td>
+          <td style={{...S.td,fontWeight:600,color:item.tipo==="Receita"?P.accent:P.red}}>{item.tipo==="Receita"?"+":""}{fmt(item.valor)}</td>
           <td style={S.td}><input type="checkbox" checked={!!item.fixo} onChange={e=>{const n=[...importItems];n[idx]={...n[idx],fixo:e.target.checked};setImportItems(n);}}/></td>
           <td style={S.td}>{item.isDup?<button style={{background:"transparent",border:"none",color:P.red,cursor:"pointer",fontSize:10,fontFamily:"inherit"}} onClick={()=>{const n=[...importItems];n[idx]={...n[idx],isDup:false};setImportItems(n);}}>⚠ Dup</button>:"—"}</td>
         </tr>))}</tbody>

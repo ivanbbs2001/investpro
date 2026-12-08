@@ -1670,7 +1670,7 @@ function IrpfTab({rf,inco,fiis,fiiMkt,ac,etfs,cr}){const P=useT();const S=useS()
 /* ===== Simulação › OUTROS CONCURSOS: PRF (topo) × Delegado PCPR e Delegado PF ===== */
 /* Valores de referência (bruto mensal, subsídio). Editáveis; as fontes e a situação de cada número aparecem na tabela. */
 const OC_ALIQ=27.5; // alíquota do IR sobre o salário de referência (faixa máxima), usada para grossear valores
-const DEF_OC={prf:"23000",extra:"0",
+const DEF_OC={prf:"23000",eventuais:"0",extra:"0",
   cargos:[
    {id:"pcpr_i",cargo:"Delegado PCPR (Paraná)",ref:"Inicial",valor:"26000",fonte:"Edital PCPR 2026 (FGV): subsídio inicial. Sem o auxílio-alimentação de R$ 876,48.",ok:true},
    {id:"pcpr_t",cargo:"Delegado PCPR (Paraná)",ref:"Topo",valor:"33000",fonte:"Fonte secundária diz que 'pode ultrapassar R$ 33.000'. Valor NÃO confirmado: confira no edital ou no Portal da Transparência.",ok:false},
@@ -1680,7 +1680,11 @@ function OutrosConcursos(){const P=useT();const S=useS();
   const[oc,setOc]=useState(()=>({...DEF_OC,...ld("ip8-outrosConc",{})}));
   useEffect(()=>{sv("ip8-outrosConc",oc);},[oc]);
   const num=v=>{const n=Number(String(v).replace(",","."));return isFinite(n)?n:0;};
-  const prf=num(oc.prf),extra=Math.max(0,num(oc.extra));
+  const prfSal=num(oc.prf),extra=Math.max(0,num(oc.extra));
+  // Ganhos eventuais isentos de IR (GECC, ADFRON, IFR): sem IR, então entram como bruto equivalente a 27,5%, igual à renda extra a 0%
+  const eventuais=Math.max(0,num(oc.eventuais));
+  const eventuaisEq=eventuais/(1-OC_ALIQ/100);
+  const prf=prfSal+eventuaisEq;
   // IR sugerido sobre a renda extra: isenta até R$ 5.000/mês; acima, a alíquota efetiva da tabela IRRF 2026 (mesma do cálculo CLT)
   const OC_ISENCAO=5000;
   const irExtra=extra<=OC_ISENCAO?0:Math.min(60,cltIRRF(extra,0)/extra*100);
@@ -1701,12 +1705,18 @@ function OutrosConcursos(){const P=useT();const S=useS();
       <div style={{fontSize:11,color:P.textMuted,marginBottom:14}}>Subsídio bruto da classe especial III, vigente desde 1º/05/2026 (Lei 14.875). Ajuste se o seu valor for outro.</div>
       <div style={{display:"flex",gap:14,flexWrap:"wrap",alignItems:"center"}}>
         <label style={{fontSize:12,color:P.textDim}}>Salário PRF bruto (R$)</label><input type="number" step="0.01" style={inp} value={oc.prf} onChange={e=>setF("prf",e.target.value)}/>
+      </div>
+      <div style={{display:"flex",gap:14,flexWrap:"wrap",alignItems:"center",marginTop:12}}>
+        <label style={{fontSize:12,color:P.textDim}}>Ganhos eventuais isentos de IR (GECC, ADFRON, IFR) (R$/mês)</label><input type="number" step="0.01" style={inp} value={oc.eventuais} onChange={e=>setF("eventuais",e.target.value)}/>
+        <span style={{fontSize:11,color:P.textMuted}}>Somados ao salário PRF, convertidos para bruto a 27,5%.</span>
+      </div>
+      <div style={{display:"flex",gap:14,flexWrap:"wrap",alignItems:"center",marginTop:12}}>
         <label style={{fontSize:12,color:P.textDim}}>Renda extra que você já tem (R$/mês)</label><input type="number" step="0.01" style={inp} value={oc.extra} onChange={e=>setF("extra",e.target.value)}/>
         <label style={{fontSize:12,color:P.textDim}}>IR sugerido sobre a renda extra</label><span style={{fontSize:14,fontWeight:700,color:P.blue,minWidth:60}}>{irExtra.toFixed(2)}%</span>
         <span style={{fontSize:11,color:P.textMuted}}>{extra<=OC_ISENCAO?"Isenta até R$ 5.000/mês.":"Alíquota efetiva para este valor, pela tabela IRRF 2026 (redução entre R$ 5.000 e R$ 7.350)."} Renda extra convertida em bruto equivalente a 27,5%.</span>
       </div></div>
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(210px,1fr))",gap:14,marginBottom:16}}>
-      <SC label="PRF (topo)" value={fmt(prf)} color={P.blue} dim={P.blueDim}/>
+      <SC label="PRF (topo) + eventuais" value={fmt(prf)} color={P.blue} dim={P.blueDim}/>
       <SC label="Renda extra (bruto equiv. 27,5%)" value={fmt(extraEq)} color={P.blue} dim={P.blueDim}/>
       <SC label="Total bruto equivalente" value={fmt(totalEq)} color={P.blue} dim={P.blueDim}/>
       {topoPF&&<SC label="Diferença p/ PF (topo)" value={`${topoPF.dif>=0?"+":""}${fmt(topoPF.dif)}`} color={cor(topoPF.dif)} dim={topoPF.dif>0?P.redDim:P.accentGlow}/>}
@@ -1714,7 +1724,7 @@ function OutrosConcursos(){const P=useT();const S=useS();
     </div>
     <div style={S.card}>
       <div style={{fontSize:14,fontWeight:700,marginBottom:4}}>Comparação e complemento necessário</div>
-      <div style={{fontSize:11,color:P.textMuted,marginBottom:14}}>Total bruto equivalente = salário PRF + renda extra líquida do IR sugerido, convertida para bruto a 27,5%. Complemento = quanto falta, em bruto a 27,5%, para igualar o cargo. Fatura bruta = quanto faturar antes do IR (27,5%) para cobrir esse complemento.</div>
+      <div style={{fontSize:11,color:P.textMuted,marginBottom:14}}>Total bruto equivalente = salário PRF + eventuais isentos + renda extra líquida do IR sugerido, tudo convertido para bruto a 27,5%. Complemento = quanto falta, em bruto a 27,5%, para igualar o cargo. Fatura bruta = quanto faturar antes do IR (27,5%) para cobrir esse complemento.</div>
       <div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse"}}><thead><tr>{["Cargo","Referência","Salário bruto","Diferença p/ total equiv.","Complemento necessário","Fatura bruta necessária","Aumento p/ PRF"].map(h=><th key={h} style={S.th}>{h}</th>)}</tr></thead>
         <tbody>{linhas.map((l,ri)=>(<tr key={l.id} style={{background:ri%2?"rgba(128,140,160,0.12)":undefined}}>
           <td style={{...S.td,fontWeight:600}}>{l.cargo}</td>

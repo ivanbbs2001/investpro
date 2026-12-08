@@ -1669,7 +1669,8 @@ function IrpfTab({rf,inco,fiis,fiiMkt,ac,etfs,cr}){const P=useT();const S=useS()
 /* SIMULAÇÃO TAB */
 /* ===== Simulação › OUTROS CONCURSOS: PRF (topo) × Delegado PCPR e Delegado PF ===== */
 /* Valores de referência (bruto mensal, subsídio). Editáveis; as fontes e a situação de cada número aparecem na tabela. */
-const DEF_OC={prf:"23000",extra:"0",ir:"27.5",
+const OC_ALIQ=27.5; // alíquota do IR sobre o salário de referência (faixa máxima), usada para grossear valores
+const DEF_OC={prf:"23000",extra:"0",ir:"0",
   cargos:[
    {id:"pcpr_i",cargo:"Delegado PCPR (Paraná)",ref:"Inicial",valor:"26000",fonte:"Edital PCPR 2026 (FGV): subsídio inicial. Sem o auxílio-alimentação de R$ 876,48.",ok:true},
    {id:"pcpr_t",cargo:"Delegado PCPR (Paraná)",ref:"Topo",valor:"33000",fonte:"Fonte secundária diz que 'pode ultrapassar R$ 33.000'. Valor NÃO confirmado: confira no edital ou no Portal da Transparência.",ok:false},
@@ -1679,9 +1680,13 @@ function OutrosConcursos(){const P=useT();const S=useS();
   const[oc,setOc]=useState(()=>({...DEF_OC,...ld("ip8-outrosConc",{})}));
   useEffect(()=>{sv("ip8-outrosConc",oc);},[oc]);
   const num=v=>{const n=Number(String(v).replace(",","."));return isFinite(n)?n:0;};
-  const prf=num(oc.prf),extra=Math.max(0,num(oc.extra)),ir=Math.min(60,Math.max(0,num(oc.ir)));
-  const linhas=oc.cargos.map(c=>{const alvo=num(c.valor),dif=alvo-prf,comp=Math.max(0,dif-extra),fatura=ir<100?comp/(1-ir/100):0;
-    return{...c,alvo,dif,comp,fatura,pct:prf>0?dif/prf*100:null,supera:prf+extra>=alvo&&alvo>0};});
+  const prf=num(oc.prf),extra=Math.max(0,num(oc.extra)),irExtra=Math.min(60,Math.max(0,num(oc.ir)));
+  // Renda extra líquida → equivalente bruto de um salário tributado a 27,5%: G·(1-0,275) = extra·(1-irExtra)
+  // Com irExtra = 0% (ex.: renda do cônjuge fora da alíquota), o equivalente é extra/0,725.
+  const extraEq=extra*(1-irExtra/100)/(1-OC_ALIQ/100);
+  const totalEq=prf+extraEq;
+  const linhas=oc.cargos.map(c=>{const alvo=num(c.valor),dif=alvo-totalEq,comp=Math.max(0,dif),fatura=comp/(1-OC_ALIQ/100);
+    return{...c,alvo,dif,comp,fatura,pct:prf>0?(alvo-prf)/prf*100:null,supera:totalEq>=alvo&&alvo>0};});
   const setF=(k,v)=>setOc(o=>({...o,[k]:v}));
   const setC=(id,k,v)=>setOc(o=>({...o,cargos:o.cargos.map(c=>c.id===id?{...c,[k]:v}:c)}));
   const inp={...S.i,padding:"6px 10px",fontSize:13,width:130};
@@ -1695,16 +1700,19 @@ function OutrosConcursos(){const P=useT();const S=useS();
         <label style={{fontSize:12,color:P.textDim}}>Salário PRF bruto (R$)</label><input type="number" step="0.01" style={inp} value={oc.prf} onChange={e=>setF("prf",e.target.value)}/>
         <label style={{fontSize:12,color:P.textDim}}>Renda extra que você já tem (R$/mês)</label><input type="number" step="0.01" style={inp} value={oc.extra} onChange={e=>setF("extra",e.target.value)}/>
         <label style={{fontSize:12,color:P.textDim}}>IR sobre a renda extra (%)</label><input type="number" step="0.5" style={{...inp,width:90}} value={oc.ir} onChange={e=>setF("ir",e.target.value)}/>
+        <span style={{fontSize:11,color:P.textMuted}}>0% = renda sem IR (ex.: cônjuge); convertida em bruto equivalente a 27,5%.</span>
       </div></div>
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(210px,1fr))",gap:14,marginBottom:16}}>
       <SC label="PRF (topo)" value={fmt(prf)} color={P.blue} dim={P.blueDim}/>
+      <SC label="Renda extra (bruto equiv. 27,5%)" value={fmt(extraEq)} color={P.blue} dim={P.blueDim}/>
+      <SC label="Total bruto equivalente" value={fmt(totalEq)} color={P.blue} dim={P.blueDim}/>
       {topoPF&&<SC label="Diferença p/ PF (topo)" value={`${topoPF.dif>=0?"+":""}${fmt(topoPF.dif)}`} color={cor(topoPF.dif)} dim={topoPF.dif>0?P.redDim:P.accentGlow}/>}
       {iniPCPR&&<SC label="Diferença p/ PCPR (inicial)" value={`${iniPCPR.dif>=0?"+":""}${fmt(iniPCPR.dif)}`} color={cor(iniPCPR.dif)} dim={iniPCPR.dif>0?P.redDim:P.accentGlow}/>}
     </div>
     <div style={S.card}>
       <div style={{fontSize:14,fontWeight:700,marginBottom:4}}>Comparação e complemento necessário</div>
-      <div style={{fontSize:11,color:P.textMuted,marginBottom:14}}>Complemento = quanto a renda extra precisa render por mês para igualar o cargo, já descontada a renda extra que você tem. Fatura bruta = quanto você precisa faturar antes do IR para ficar com esse complemento líquido.</div>
-      <div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse"}}><thead><tr>{["Cargo","Referência","Salário bruto","Diferença p/ PRF","Complemento necessário","Fatura bruta necessária","Aumento"].map(h=><th key={h} style={S.th}>{h}</th>)}</tr></thead>
+      <div style={{fontSize:11,color:P.textMuted,marginBottom:14}}>Total bruto equivalente = salário PRF + renda extra convertida para bruto a 27,5% (com IR 0%, extra ÷ 0,725). Complemento = quanto falta, em bruto a 27,5%, para igualar o cargo. Fatura bruta = quanto faturar antes do IR (27,5%) para cobrir esse complemento.</div>
+      <div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse"}}><thead><tr>{["Cargo","Referência","Salário bruto","Diferença p/ total equiv.","Complemento necessário","Fatura bruta necessária","Aumento p/ PRF"].map(h=><th key={h} style={S.th}>{h}</th>)}</tr></thead>
         <tbody>{linhas.map((l,ri)=>(<tr key={l.id} style={{background:ri%2?"rgba(128,140,160,0.12)":undefined}}>
           <td style={{...S.td,fontWeight:600}}>{l.cargo}</td>
           <td style={{...S.td,fontSize:12}}>{l.ref}{!l.ok&&<span title={l.fonte} style={{marginLeft:6,fontSize:10,color:P.yellow,fontWeight:700}}>NÃO CONFIRMADO</span>}</td>
@@ -1717,7 +1725,7 @@ function OutrosConcursos(){const P=useT();const S=useS();
         <b>Fontes:</b> {oc.cargos.map(c=><span key={c.id} style={{display:"block"}}>• {c.cargo} ({c.ref}): {c.fonte}</span>)}
         <span style={{display:"block",marginTop:6}}>• PRF: subsídio da classe especial III a partir de 1º/05/2026 (Lei 14.875; também publicado no Portal do Servidor).</span>
       </div>
-      <div style={{fontSize:11,color:P.textMuted,marginTop:10,lineHeight:1.6}}>Limitações: compara bruto com bruto. O líquido de cada carreira é menor por contribuição previdenciária e IR, e o IR da renda extra depende da faixa. Não entram 13º, férias, adicionais, auxílios e a previdência complementar (Funpresp). Se quiser comparar líquidos, informe os descontos de cada carreira.</div>
+      <div style={{fontSize:11,color:P.textMuted,marginTop:10,lineHeight:1.6}}>Limitações: compara bruto com bruto. O líquido de cada carreira é menor por contribuição previdenciária e IR. A conversão da renda extra usa 27,5% como base; se a renda extra tiver IR parcial, informe a alíquota efetiva. Não entram 13º, férias, adicionais, auxílios e a previdência complementar (Funpresp). Se quiser comparar líquidos, informe os descontos de cada carreira.</div>
     </div></div>);}
 
 function SimTab({retPctMensal}){const P=useT();const S=useS();const[subSim,setSubSim]=useState("principal");

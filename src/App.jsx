@@ -1667,7 +1667,60 @@ function IrpfTab({rf,inco,fiis,fiiMkt,ac,etfs,cr}){const P=useT();const S=useS()
 }
 
 /* SIMULAÇÃO TAB */
-function SimTab({retPctMensal}){const P=useT();const S=useS();
+/* ===== Simulação › OUTROS CONCURSOS: PRF (topo) × Delegado PCPR e Delegado PF ===== */
+/* Valores de referência (bruto mensal, subsídio). Editáveis; as fontes e a situação de cada número aparecem na tabela. */
+const DEF_OC={prf:"23000",extra:"0",ir:"27.5",
+  cargos:[
+   {id:"pcpr_i",cargo:"Delegado PCPR (Paraná)",ref:"Inicial",valor:"26000",fonte:"Edital PCPR 2026 (FGV): subsídio inicial. Sem o auxílio-alimentação de R$ 876,48.",ok:true},
+   {id:"pcpr_t",cargo:"Delegado PCPR (Paraná)",ref:"Topo",valor:"33000",fonte:"Fonte secundária diz que 'pode ultrapassar R$ 33.000'. Valor NÃO confirmado: confira no edital ou no Portal da Transparência.",ok:false},
+   {id:"pf_i",cargo:"Delegado PF",ref:"Inicial (3ª classe)",valor:"27831.7",fonte:"Lei 14.875: tabela de subsídio a partir de 1º/05/2026.",ok:true},
+   {id:"pf_t",cargo:"Delegado PF",ref:"Topo (classe especial)",valor:"41350",fonte:"Lei 14.875: tabela de subsídio a partir de 1º/05/2026.",ok:true}]};
+function OutrosConcursos(){const P=useT();const S=useS();
+  const[oc,setOc]=useState(()=>({...DEF_OC,...ld("ip8-outrosConc",{})}));
+  useEffect(()=>{sv("ip8-outrosConc",oc);},[oc]);
+  const num=v=>{const n=Number(String(v).replace(",","."));return isFinite(n)?n:0;};
+  const prf=num(oc.prf),extra=Math.max(0,num(oc.extra)),ir=Math.min(60,Math.max(0,num(oc.ir)));
+  const linhas=oc.cargos.map(c=>{const alvo=num(c.valor),dif=alvo-prf,comp=Math.max(0,dif-extra),fatura=ir<100?comp/(1-ir/100):0;
+    return{...c,alvo,dif,comp,fatura,pct:prf>0?dif/prf*100:null,supera:prf+extra>=alvo&&alvo>0};});
+  const setF=(k,v)=>setOc(o=>({...o,[k]:v}));
+  const setC=(id,k,v)=>setOc(o=>({...o,cargos:o.cargos.map(c=>c.id===id?{...c,[k]:v}:c)}));
+  const inp={...S.i,padding:"6px 10px",fontSize:13,width:130};
+  const cor=v=>v>0.005?P.red:v<-0.005?P.accent:P.textDim;
+  const topoPF=linhas.find(l=>l.id==="pf_t"),iniPCPR=linhas.find(l=>l.id==="pcpr_i");
+  return(<div>
+    <div style={S.card}>
+      <div style={{fontSize:14,fontWeight:700,marginBottom:4}}>Referência atual — PRF (topo da carreira)</div>
+      <div style={{fontSize:11,color:P.textMuted,marginBottom:14}}>Subsídio bruto da classe especial III, vigente desde 1º/05/2026 (Lei 14.875). Ajuste se o seu valor for outro.</div>
+      <div style={{display:"flex",gap:14,flexWrap:"wrap",alignItems:"center"}}>
+        <label style={{fontSize:12,color:P.textDim}}>Salário PRF bruto (R$)</label><input type="number" step="0.01" style={inp} value={oc.prf} onChange={e=>setF("prf",e.target.value)}/>
+        <label style={{fontSize:12,color:P.textDim}}>Renda extra que você já tem (R$/mês)</label><input type="number" step="0.01" style={inp} value={oc.extra} onChange={e=>setF("extra",e.target.value)}/>
+        <label style={{fontSize:12,color:P.textDim}}>IR sobre a renda extra (%)</label><input type="number" step="0.5" style={{...inp,width:90}} value={oc.ir} onChange={e=>setF("ir",e.target.value)}/>
+      </div></div>
+    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(210px,1fr))",gap:14,marginBottom:16}}>
+      <SC label="PRF (topo)" value={fmt(prf)} color={P.blue} dim={P.blueDim}/>
+      {topoPF&&<SC label="Diferença p/ PF (topo)" value={`${topoPF.dif>=0?"+":""}${fmt(topoPF.dif)}`} color={cor(topoPF.dif)} dim={topoPF.dif>0?P.redDim:P.accentGlow}/>}
+      {iniPCPR&&<SC label="Diferença p/ PCPR (inicial)" value={`${iniPCPR.dif>=0?"+":""}${fmt(iniPCPR.dif)}`} color={cor(iniPCPR.dif)} dim={iniPCPR.dif>0?P.redDim:P.accentGlow}/>}
+    </div>
+    <div style={S.card}>
+      <div style={{fontSize:14,fontWeight:700,marginBottom:4}}>Comparação e complemento necessário</div>
+      <div style={{fontSize:11,color:P.textMuted,marginBottom:14}}>Complemento = quanto a renda extra precisa render por mês para igualar o cargo, já descontada a renda extra que você tem. Fatura bruta = quanto você precisa faturar antes do IR para ficar com esse complemento líquido.</div>
+      <div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse"}}><thead><tr>{["Cargo","Referência","Salário bruto","Diferença p/ PRF","Complemento necessário","Fatura bruta necessária","Aumento"].map(h=><th key={h} style={S.th}>{h}</th>)}</tr></thead>
+        <tbody>{linhas.map((l,ri)=>(<tr key={l.id} style={{background:ri%2?"rgba(128,140,160,0.12)":undefined}}>
+          <td style={{...S.td,fontWeight:600}}>{l.cargo}</td>
+          <td style={{...S.td,fontSize:12}}>{l.ref}{!l.ok&&<span title={l.fonte} style={{marginLeft:6,fontSize:10,color:P.yellow,fontWeight:700}}>NÃO CONFIRMADO</span>}</td>
+          <td style={S.td}><input type="number" step="0.01" style={inp} value={l.valor} onChange={e=>setC(l.id,"valor",e.target.value)}/></td>
+          <td style={{...S.td,color:cor(l.dif),fontWeight:600}}>{l.dif>=0?"+":""}{fmt(l.dif)}</td>
+          <td style={{...S.td,fontWeight:700,color:l.comp>0?P.red:P.accent}}>{l.comp>0?fmt(l.comp):"já supera"}</td>
+          <td style={S.td}>{l.comp>0?fmt(l.fatura):"—"}</td>
+          <td style={{...S.td,color:cor(l.dif)}}>{l.pct==null?"—":`${l.pct>=0?"+":""}${l.pct.toFixed(1)}%`}</td></tr>))}</tbody></table></div>
+      <div style={{fontSize:11,color:P.textMuted,marginTop:14,lineHeight:1.6}}>
+        <b>Fontes:</b> {oc.cargos.map(c=><span key={c.id} style={{display:"block"}}>• {c.cargo} ({c.ref}): {c.fonte}</span>)}
+        <span style={{display:"block",marginTop:6}}>• PRF: subsídio da classe especial III a partir de 1º/05/2026 (Lei 14.875; também publicado no Portal do Servidor).</span>
+      </div>
+      <div style={{fontSize:11,color:P.textMuted,marginTop:10,lineHeight:1.6}}>Limitações: compara bruto com bruto. O líquido de cada carreira é menor por contribuição previdenciária e IR, e o IR da renda extra depende da faixa. Não entram 13º, férias, adicionais, auxílios e a previdência complementar (Funpresp). Se quiser comparar líquidos, informe os descontos de cada carreira.</div>
+    </div></div>);}
+
+function SimTab({retPctMensal}){const P=useT();const S=useS();const[subSim,setSubSim]=useState("principal");
   const[metaRenda,setMetaRenda]=useState("");
   const[jcVal,setJcVal]=useState("");const[jcAporte,setJcAporte]=useState("");const[jcTaxa,setJcTaxa]=useState("");const[jcMeses,setJcMeses]=useState("");
   const[prazoUnit,setPrazoUnit]=useState("dias");const[prazoMode,setPrazoMode]=useState("fixo");
@@ -1698,7 +1751,8 @@ function SimTab({retPctMensal}){const P=useT();const S=useS();
   })();
 
   return(<div>
-    <div style={{fontSize:22,fontWeight:700,marginBottom:28}}>Simulação</div>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:28,flexWrap:"wrap",gap:8}}><div style={{fontSize:22,fontWeight:700}}>Simulação</div><div style={{display:"flex",gap:8}}><button style={subSim==="principal"?S.btnA():S.btnO} onClick={()=>setSubSim("principal")}>Principal</button><button style={subSim==="outros"?S.btnA():S.btnO} onClick={()=>setSubSim("outros")}>OUTROS CONCURSOS</button></div></div>
+    {subSim==="outros"?<OutrosConcursos/>:<div>
     {/* Meta de renda passiva */}
     <div style={S.card}>
       <div style={{fontSize:14,fontWeight:700,marginBottom:16}}>Meta de Renda Passiva Mensal</div>
@@ -1741,6 +1795,7 @@ function SimTab({retPctMensal}){const P=useT();const S=useS();
       </table></div>
       {compCalc.length>0&&<div style={{marginTop:12,fontSize:12,color:P.accent,fontWeight:600}}>Melhor opção: {compCalc[bestIdx]?.tipo} {compCalc[bestIdx]?.indexador} {compCalc[bestIdx]?.taxa}% → {compCalc[bestIdx]?.taxaMes}% ao mês</div>}
     </div>
+  </div>}
   </div>);
 }
 
